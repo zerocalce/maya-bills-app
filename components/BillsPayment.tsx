@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import type { BillsPaymentResponse, CashInResponse } from '@/utils/schemas';
 import {
   CreditCard,
   Zap,
@@ -41,18 +42,28 @@ const BillsPayment: React.FC = () => {
 
   const generateTxnId = () => Math.random().toString(36).slice(2, 11).toUpperCase();
 
-  const getMayaToken = async (): Promise<string | null> => {
-    try {
-      const res = await fetch('/api/maya/token', {
-        method: 'POST',
-        headers: { Accept: 'application/json' },
-      });
-      if (!res.ok) return null;
-      const data = (await res.json()) as { access_token?: string };
-      return data.access_token ?? null;
-    } catch {
-      return null;
-    }
+  const apiPayBill = async (
+    payload: { biller: string; accountNumber: string; amount: number; wallet?: 'gcash' | 'maya' }
+  ): Promise<BillsPaymentResponse> => {
+    const res = await fetch('/api/payments/bills', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return (await res.json()) as BillsPaymentResponse;
+  };
+
+  const apiCashIn = async (
+    payload: { wallet: 'gcash' | 'maya'; recipient: string; amount: number; method?: string }
+  ): Promise<CashInResponse> => {
+    const res = await fetch('/api/wallets/cash-in', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return (await res.json()) as CashInResponse;
   };
 
   const billers: Record<string, string[]> = {
@@ -95,25 +106,31 @@ const BillsPayment: React.FC = () => {
     if (totalInserted > 0 && recipientNumber) {
       setError(null);
       setLoading(true);
-      const token = await getMayaToken();
-      setLoading(false);
-      if (!token) {
-        setError('Unable to fetch token. Check server configuration or credentials.');
-        return;
+      try {
+        const resp = await apiCashIn({
+          wallet: selectedWallet,
+          recipient: recipientNumber,
+          amount: totalInserted,
+          method: 'bills',
+        });
+        setCashInAmount(totalInserted.toString());
+        setTxnId(resp.transactionId);
+        setPaymentSuccess(true);
+        setTimeout(() => {
+          setPaymentSuccess(false);
+          setShowCashIn(false);
+          setShowBillAcceptor(false);
+          setCashInAmount('');
+          setCashInMethod(null);
+          setInsertedBills([]);
+          setTotalInserted(0);
+          setRecipientNumber('');
+        }, 3000);
+      } catch (e) {
+        setError('Cash-in (bills) failed.');
+      } finally {
+        setLoading(false);
       }
-      setCashInAmount(totalInserted.toString());
-      setTxnId(generateTxnId());
-      setPaymentSuccess(true);
-      setTimeout(() => {
-        setPaymentSuccess(false);
-        setShowCashIn(false);
-        setShowBillAcceptor(false);
-        setCashInAmount('');
-        setCashInMethod(null);
-        setInsertedBills([]);
-        setTotalInserted(0);
-        setRecipientNumber('');
-      }, 3000);
     }
   };
 
@@ -121,21 +138,27 @@ const BillsPayment: React.FC = () => {
     if (accountNumber && amount && selectedBiller) {
       setError(null);
       setLoading(true);
-      const token = await getMayaToken();
-      setLoading(false);
-      if (!token) {
-        setError('Unable to fetch token. Check server configuration or credentials.');
-        return;
+      try {
+        const resp = await apiPayBill({
+          biller: selectedBiller,
+          accountNumber,
+          amount: Number(amount),
+          wallet: selectedWallet,
+        });
+        setTxnId(resp.transactionId);
+        setPaymentSuccess(true);
+        setTimeout(() => {
+          setPaymentSuccess(false);
+          setAccountNumber('');
+          setAmount('');
+          setSelectedBiller(null);
+          setSelectedCategory(null);
+        }, 3000);
+      } catch (e) {
+        setError('Payment failed.');
+      } finally {
+        setLoading(false);
       }
-      setTxnId(generateTxnId());
-      setPaymentSuccess(true);
-      setTimeout(() => {
-        setPaymentSuccess(false);
-        setAccountNumber('');
-        setAmount('');
-        setSelectedBiller(null);
-        setSelectedCategory(null);
-      }, 3000);
     }
   };
 
@@ -145,21 +168,27 @@ const BillsPayment: React.FC = () => {
     } else if (cashInAmount && cashInMethod && recipientNumber) {
       setError(null);
       setLoading(true);
-      const token = await getMayaToken();
-      setLoading(false);
-      if (!token) {
-        setError('Unable to fetch token. Check server configuration or credentials.');
-        return;
+      try {
+        const resp = await apiCashIn({
+          wallet: selectedWallet,
+          recipient: recipientNumber,
+          amount: Number(cashInAmount),
+          method: cashInMethod,
+        });
+        setTxnId(resp.transactionId);
+        setPaymentSuccess(true);
+        setTimeout(() => {
+          setPaymentSuccess(false);
+          setShowCashIn(false);
+          setCashInAmount('');
+          setCashInMethod(null);
+          setRecipientNumber('');
+        }, 3000);
+      } catch (e) {
+        setError('Cash-in failed.');
+      } finally {
+        setLoading(false);
       }
-      setTxnId(generateTxnId());
-      setPaymentSuccess(true);
-      setTimeout(() => {
-        setPaymentSuccess(false);
-        setShowCashIn(false);
-        setCashInAmount('');
-        setCashInMethod(null);
-        setRecipientNumber('');
-      }, 3000);
     }
   };
 
